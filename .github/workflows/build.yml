@@ -1,0 +1,49 @@
+name: Dawn iPhone
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build IPA
+        run: |
+          set -euo pipefail
+          unzip -q Dawn.zip -d source
+          cd source/Dawn
+
+          node test.cjs
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+
+          xcodebuild -project Dawn.xcodeproj -scheme Dawn \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Dawn.app Payload/
+
+          test -x Payload/Dawn.app/Dawn
+          test -s Payload/Dawn.app/index.html
+
+          for f in App/*.wav; do
+            test -s "Payload/Dawn.app/$(basename "$f")"
+          done
+
+          zip -qr "$GITHUB_WORKSPACE/Dawn.ipa" Payload
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Dawn-unsigned
+          path: Dawn.ipa
+          if-no-files-found: error
+          retention-days: 7
